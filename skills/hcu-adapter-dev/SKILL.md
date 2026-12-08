@@ -519,3 +519,5 @@ Bind only a private consumer namespace at construction, retain the original
 capture decorator and Core top-k/metadata, and reject foreign consumers. Check
 actual paged-provider signatures: the official Triton launcher has no vendor
 cache_layout keyword. Test native prefill, ragged MTP and changed-input Graph.
+
+MiMo-V2-Flash INT8 migration: [ownership and validation](../../docs/frameworks/vllm033-mimo-int8.md). Reuse platform identity; EP8 expert admission and MOE_C routing belong to Plugin. No Adapter production change was required.
