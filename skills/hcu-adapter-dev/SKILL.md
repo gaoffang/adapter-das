@@ -525,3 +525,27 @@ cache_layout keyword. Test native prefill, ragged MTP and changed-input Graph.
 For gfx936/gfx938 GLM DSA with FLASHMLA_SPARSE and fp8_ds_mla, select the existing Core DeepSeekMTPModel on a private draft HF configuration copy. The platform DeepseekV32MTPModel uses an AMD-specific sparse reader that does not consume the packed 656-byte KV record (512 FP8 NoPE bytes, 16 scale bytes, 128 BF16 RoPE bytes). Preserving only MRV1 tuple recognition does not qualify the cache layout. Do not rewrite the tuple method, global registry or original shared HF config. Unknown draft architectures must fail before target config mutation. Main/draft cache and indexer metadata remain Core-owned.
 
 Regression: tests/adapter/test_glm_flashmla_cpu.py exercises real configure, private config ownership, foreign-draft rejection and real Core MRV1 function body. With VLLM_TARGET_ROOT it audits the actual registry/source chain and the 99/100-page layout counterexamples. Each PR branch: 6 CPU tests passed against source snapshots from pinned Core6d95a597b8; also passed against official4ba787ec. This is a source/config contract check, not full live ModelRegistry/backend construction, HCU attention execution, Graph or model accuracy qualification. Rerun target service/MTP3 and HumanEval after deployment; prior model scores do not validate this changed draft route.
+
+## vLLM 0.33 Qwen3-ASR WAV fallback
+
+`hcu_adapter.bridges.vllm_audio` is the runtime owner for the narrow container
+compatibility case where vLLM 0.33 receives WAV `BytesIO` audio but the image
+has none of `torchcodec`, `soundfile`, or a usable PyAV decoder. The bridge is
+installed from `hcu_runtime_plugin()` before vLLM serving imports the
+transcription path. It decodes PCM WAV with the standard-library `wave` module,
+supports 8/16/24/32-bit samples, performs optional mono conversion and uses the
+existing `torchaudio.functional.resample` for sample-rate conversion. Non-WAV
+inputs remain on vLLM's original loader; decode-size and duration limits remain
+fail-closed.
+
+Validated checkpoint and command:
+
+```text
+/llm-models-2/Qwen/Qwen3-ASR-1.7B
+vllm serve /llm-models-2/Qwen/Qwen3-ASR-1.7B --host 127.0.0.1 --port 8253 --trust-remote-code --tensor-parallel-size 1 --dtype bfloat16 --attention-backend FLASH_ATTN --no-enable-prefix-caching --max-num-batched-tokens 16384 --max-num-seqs 64
+```
+
+The service returned a non-empty transcription with zero request errors. The
+fixed English audio set measured WER `2/36 = 5.56%`; no Chinese audio was
+present, so CER is not applicable. This bridge does not install packages or
+modify vLLM's shared installation.
