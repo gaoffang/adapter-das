@@ -650,6 +650,9 @@ def hcu_runtime_plugin() -> None:
         required_capabilities = _required_names(_REQUIRED_CAPABILITIES)
         vllm_version = _ensure_vllm_compatible()
         _ensure_hcu_platform_selected()
+        from hcu_adapter.bridges.vllm_audio import install as install_audio_wav_fallback
+
+        install_audio_wav_fallback()
         configure_vllm_hip_runtime_path()
         _require_vllm_hip_runtime_abi()
         from hcu_adapter.bridges.vllm_fp8 import install as install_fp8_fallback
