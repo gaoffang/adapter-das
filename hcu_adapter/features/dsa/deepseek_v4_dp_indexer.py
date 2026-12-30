@@ -75,6 +75,28 @@ def _tp_paged_logits(q_fp8, kv_cache_fp8, weights, context_lens, block_tables,
         schedule_metadata, max_model_len, compress_ratio=compress_ratio)
 
 
+def _dp_prefill(queries, kv, weights, starts, ends):
+    import torch
+    from hcu_adapter.infra.hcu_env import vllm_custom_ops_allowed
+
+    keys, scales = kv
+    if (queries.is_cuda and torch.version.hip
+            and queries.shape[1:] == (64, 128) and keys.shape[1:] == (128,)
+            and queries.dtype == keys.dtype == torch.float8_e4m3fn
+            and weights.dtype == scales.dtype == torch.float32
+            and starts.dtype == ends.dtype == torch.int32
+            and queries.shape[0] * 64 * keys.shape[0] * 4 > _HEAD_SCORES_BYTES
+            and vllm_custom_ops_allowed() and not op_disabled('vllm_sparse_indexer')
+            and torch.cuda.get_device_properties(queries.device).gcnArchName.split(':')[0] == 'gfx938'):
+        from hcu_adapter.kernels.vllm_prefill_mqa_lightop import available, fp8_mqa_logits
+
+        if available():
+            return fp8_mqa_logits(queries.contiguous(), (keys.contiguous(), scales.contiguous()),
+                                  weights.contiguous(), starts.contiguous(), ends.contiguous(),
+                                  dense_intervals=True)
+    return _bounded_prefill(queries, kv, weights, starts, ends)
+
+
 def _bounded_prefill(q, kv, weights, cu_seqlen_ks, cu_seqlen_ke):
     """Bound each FP32 [heads, rows, keys] temporary, not just reduced logits."""
     import torch
@@ -112,7 +134,7 @@ def _native_operator(*, tp=False):
     bindings = {
         'rocm_fp8_paged_mqa_logits': _tp_paged_logits if tp else _c4_paged_logits,
         'rocm_fp8_mqa_logits': bind_native(core.rocm_fp8_mqa_logits, {
-            'fp8_mqa_logits_torch': _bounded_prefill,
+            'fp8_mqa_logits_torch': _bounded_prefill if tp else _dp_prefill,
         }),
     }
     if not tp:

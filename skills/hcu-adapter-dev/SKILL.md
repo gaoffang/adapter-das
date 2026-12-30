@@ -27,6 +27,9 @@ DeepSeek V4 C4 的 TP8/DP1 与 TP1/DP8 路由、设备与缓存准入、共同 C
 非目标模型在读取拓扑前返回；两种拓扑保留各自 operator、工作区与编译身份。
 TP8 gfx938 仅在 Core 支持显式 provider 时使用 LightOp，否则与 gfx936 一样使用
 私有 TP 算子限制 Torch prefill 临时张量；DP8 独立使用 reduced workspace。
+对 BW1100 的 DP8 长文检查 C4 的实际压缩键数与每块行数。仅 Core 未选 AITER、
+超过逐头预算并通过 gfx938 FP8 准入时复用 LightOp；保留逐行掩码、原 top-k 和解码。
+见 [C4 长文对拍与回退](../../docs/frameworks/vllm033-c4-shared-admission.md)。
 不得伪装架构、全局开启 AITER 或改写共享 Core callable；沿用既有 kill switch。
 CPU 契约不是设备、Graph、并发或完整精度验收。各候选历史服务结果、截断与
 配套 Core/native 交付限制仍以本分支已有验证文档为准，不因本次修复自动转绿。

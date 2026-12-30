@@ -18,7 +18,17 @@ def _mask_intervals(Scores, Starts, Ends, WIDTH: tl.constexpr,
     tl.store(Scores + row.to(tl.int64) * STRIDE + columns, values, mask=columns < WIDTH)
 
 
-def fp8_mqa_logits(query, kv, weights, starts, ends):
+def available():
+    try:
+        from lightop import attention
+    except ModuleNotFoundError as exc:
+        if exc.name not in ('lightop', 'lightop.attention'):
+            raise
+        return False
+    return callable(getattr(attention, 'mqa_logits', None))
+
+
+def fp8_mqa_logits(query, kv, weights, starts, ends, *, dense_intervals=False):
     from hcu_adapter.infra.kill_switch import op_disabled
 
     if op_disabled('vllm_sparse_indexer'):
@@ -52,7 +62,9 @@ def fp8_mqa_logits(query, kv, weights, starts, ends):
         init_logger('vllm.hcu.deepseek_v4_indexer').info_once(
             'HCU C4 prefill scorer: LightOp gfx938 FP8, owned logits and bounded scratch'
         )
-        output = mqa_logits(query, keys, weights, starts, ends, scales.reshape(-1))
+        lower = torch.zeros_like(starts) if dense_intervals else starts
+        upper = torch.full_like(ends, keys.shape[0]) if dense_intervals else ends
+        output = mqa_logits(query, keys, weights, lower, upper, scales.reshape(-1))
         if (output.shape != (query.shape[0], keys.shape[0])
                 or output.dtype != torch.float32 or output.device != query.device
                 or output.stride(1) != 1):

@@ -36,28 +36,31 @@ def expected(query, kv, weights, starts, ends):
     )
 
 
+@pytest.mark.parametrize('dense', [True, False])
 @pytest.mark.parametrize('rows,columns', [(1, 17), (17, 129), (64, 513), (257, 1025)])
-def test_ordered_c4_signed_math_owned_outputs_and_changed_graph(rows, columns):
+def test_ordered_c4_signed_math_owned_outputs_and_changed_graph(rows, columns, dense):
     if torch.cuda.get_device_properties(0).gcnArchName.split(':')[0] != 'gfx938':
         pytest.skip('native FP8 scorer is qualified on gfx938 only')
     from hcu_adapter.kernels.vllm_prefill_mqa_lightop import fp8_mqa_logits
 
     torch.manual_seed(330028)
     tensors = inputs(rows, columns)
+    if dense:
+        tensors[-1][::3] = tensors[-2][::3]
     reference = expected(*tensors)
-    actual = fp8_mqa_logits(*tensors)
+    actual = fp8_mqa_logits(*tensors, dense_intervals=dense)
     torch.testing.assert_close(actual.cpu().double(), reference, rtol=0.03, atol=0.001)
     saved = actual.clone()
     side = torch.cuda.Stream()
     side.wait_stream(torch.cuda.current_stream())
     with torch.cuda.stream(side):
-        warmed = fp8_mqa_logits(*tensors)
+        warmed = fp8_mqa_logits(*tensors, dense_intervals=dense)
     torch.cuda.current_stream().wait_stream(side)
     assert warmed.untyped_storage().data_ptr() != actual.untyped_storage().data_ptr()
     torch.testing.assert_close(actual, saved, rtol=0, atol=0)
     graph = torch.cuda.CUDAGraph()
     with torch.cuda.graph(graph):
-        captured = fp8_mqa_logits(*tensors)
+        captured = fp8_mqa_logits(*tensors, dense_intervals=dense)
     pointer = captured.data_ptr()
     for replay in range(3):
         fresh = inputs(rows, columns)

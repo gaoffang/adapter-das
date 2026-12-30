@@ -26,6 +26,19 @@ GLM、稀疏 indexer bridge 和 C4 共用严格 ABI 检查，只接受已检查�
 closure 接受空 provider 关键字并保持自己的 scorer；非空 C4 provider 明确拒绝，
 避免只让注册检查通过、实际 prefill 调用却 TypeError。
 
+## BW1100 DP8 长文
+
+0.28 Plugin `d30e90c` 的 `rocm_fp8_mqa_logits` 在 gfx938 将 scale 传给
+LightOp。0.33 的私有 DP8 算子保留 Core 的 AITER 选路，只在原 Torch 回退
+点处理超出 32 MiB 逐头预算的 FP8 输入。C4 的 200K 上下文约有 50K 个压缩键，
+每次只能算两行。复用 64 头 LightOp，不分配全量三维逐头分数，先计算 Core
+当前块的二维 logits，再按每行 `[start, end)` 填充负无穷，避免非单调区间漏算。
+关闭自定义算子、没有该符号或非 gfx938 时保留有界 Torch。TP 和 decode 不变。
+
+运行 `tests/adapter/test_deepseek_v4_dp_indexer.py` 与 gfx938 上的
+`tests/kernels/test_vllm_prefill_mqa_lightop.py`，核对日志中实际使用的算子。
+以原命令复验 MTP3 和 DSpark7；等长度替代文本不算原 CI 验收。
+
 ## 验证范围
 
 - CPU：ABI、两种拓扑正反例、非目标简化配置、kill switch、缓存/PCP/DCP 回退。

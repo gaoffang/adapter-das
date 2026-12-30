@@ -130,7 +130,7 @@ def test_private_operator_preserves_core_function_and_platform_flags():
     assert implementation.__code__ is inspect.unwrap(original).__code__
     assert implementation.__globals__ is not inspect.unwrap(original).__globals__
     private = implementation.__globals__['rocm_fp8_mqa_logits']
-    assert private.__globals__['fp8_mqa_logits_torch'] is owner._bounded_prefill
+    assert private.__globals__['fp8_mqa_logits_torch'] is owner._dp_prefill
     assert core.rocm_fp8_mqa_logits.__globals__['fp8_mqa_logits_torch'] is core.fp8_mqa_logits_torch
 
 
@@ -139,6 +139,7 @@ def test_tp_preserves_core_workspace_and_single_token_decode(monkeypatch):
     from vllm.v1.attention.ops import rocm_aiter_mla_sparse as core
 
     private = inspect.unwrap(owner._native_operator(tp=True)).__globals__
+    assert private['rocm_fp8_mqa_logits'].__globals__['fp8_mqa_logits_torch'] is owner._bounded_prefill
     scorer = private['rocm_fp8_paged_mqa_logits']
     assert scorer is owner._tp_paged_logits
     from vllm._aiter_ops import rocm_aiter_ops
@@ -269,6 +270,30 @@ def test_64k_prefill_without_aiter_bounds_head_scores(monkeypatch, tp):
                         torch.empty(8192, 64), torch.empty(8192), torch.empty(8192))
     assert logits.shape == (8192, 16384)
     assert sum(chunks) == 8192 and max(chunks) * 64 * 16384 * 4 <= 32 * 1024**2
+
+
+@pytest.mark.parametrize('architecture,enabled,present,expected', [
+    ('gfx938', True, True, 'native'), ('gfx936', True, True, 'torch'),
+    ('gfx938', False, True, 'torch'), ('gfx938', True, False, 'torch'),
+])
+def test_dp_prefill_provider_guard(monkeypatch, architecture, enabled, present, expected):
+    from hcu_adapter.infra import hcu_env
+    from hcu_adapter.kernels import vllm_prefill_mqa_lightop as provider
+
+    query = Namespace(is_cuda=True, device='cuda:0', shape=(513, 64, 128),
+                      dtype=torch.float8_e4m3fn, contiguous=lambda: 'queries')
+    monkeypatch.setattr(torch.version, 'hip', 'test')
+    monkeypatch.setattr(torch.cuda, 'get_device_properties', lambda device: Namespace(gcnArchName=architecture))
+    monkeypatch.setattr(hcu_env, 'vllm_custom_ops_allowed', lambda: enabled)
+    monkeypatch.setattr(owner, 'op_disabled', lambda name: False)
+    monkeypatch.setattr(provider, 'available', lambda: present)
+    monkeypatch.setattr(provider, 'fp8_mqa_logits', lambda *args, dense_intervals: 'native' if dense_intervals else None)
+    monkeypatch.setattr(owner, '_bounded_prefill', lambda *args: 'torch')
+    with torch.device('meta'):
+        keys = torch.empty(50000, 128, dtype=query.dtype)
+        intervals = torch.empty(513, dtype=torch.int32)
+        assert owner._dp_prefill(query, (keys, torch.empty(50000, 1)), torch.empty(513, 64),
+                                 intervals, intervals) == expected
 
 
 def test_prefill_chunk_tail_matches_core_topk(monkeypatch):
