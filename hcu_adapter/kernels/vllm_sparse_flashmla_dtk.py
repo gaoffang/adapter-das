@@ -27,6 +27,23 @@ def _glm5next_packed_nope(cfg, architecture):
         pc = cfg.parallel_config
         kv = getattr(cfg, 'kv_transfer_config', None)
         role = getattr(kv, 'kv_role', None)
+        if kv is None and getattr(model, 'quantization', None) == 'hcu_glm5next_pd_channel_fp8':
+            attention = cfg.attention_config
+            spec = getattr(cfg, 'speculative_config', None)
+            return (
+                vllm_custom_ops_allowed() and model.dtype == torch.bfloat16
+                and getattr(spec, 'method', None) == 'mtp'
+                and getattr(attention.backend, 'name', attention.backend) == 'FLASHMLA_SPARSE'
+                and cfg.cache_config.cache_dtype == 'fp8_ds_mla' and attention.hisparse_config is None
+                and pc.tensor_parallel_size == pc.pipeline_parallel_size == 1
+                and pc.prefill_context_parallel_size == pc.decode_context_parallel_size == 1
+                and pc.data_parallel_size == 8 and pc.enable_expert_parallel
+                and pc.all2all_backend == 'allgather_reducescatter' and cfg.kernel_config.moe_backend == 'aiter'
+                and getattr(spec, 'num_speculative_tokens', None) == 3
+                and (text.kv_lora_rank, text.qk_rope_head_dim, text.num_attention_heads) == (512, 0, 64)
+                and text.index_kpool_compress and text.index_n_heads == 32 and text.n_routed_experts == 288
+                and (text.index_kpool, text.index_head_dim, text.index_topk) == (4, 128, 2048)
+            )
         if not (getattr(model, 'quantization', None) == 'hcu_glm5next_pd_channel_fp8'
                 and getattr(kv, 'kv_connector', None) == 'MooncakeConnector'
                 and ((role == 'kv_producer' and model.enforce_eager

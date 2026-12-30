@@ -9,6 +9,34 @@ import torch
 from hcu_adapter.kernels import vllm_sparse_flashmla_dtk as kernel
 
 
+def test_gfx938_nope_single_node_dp8(monkeypatch):
+    from hcu_adapter.infra import hcu_env
+
+    monkeypatch.setattr(hcu_env, 'vllm_custom_ops_allowed', lambda: True)
+    ns = SimpleNamespace
+    text = ns(model_type='glm5_next_text', kv_lora_rank=512, qk_rope_head_dim=0,
+              num_attention_heads=64, index_kpool_compress=True, index_n_heads=32,
+              index_kpool=4, index_head_dim=128, index_topk=2048, n_routed_experts=288)
+    parallel = ns(tensor_parallel_size=1, pipeline_parallel_size=1, data_parallel_size=8,
+                  prefill_context_parallel_size=1, decode_context_parallel_size=1,
+                  enable_expert_parallel=True, all2all_backend='allgather_reducescatter')
+    cfg = ns(model_config=ns(hf_text_config=text, dtype=torch.bfloat16,
+                             quantization='hcu_glm5next_pd_channel_fp8'),
+             parallel_config=parallel, kernel_config=ns(moe_backend='aiter'),
+             cache_config=ns(cache_dtype='fp8_ds_mla'), kv_transfer_config=None,
+             attention_config=ns(backend='FLASHMLA_SPARSE', hisparse_config=None),
+             speculative_config=ns(method='mtp', num_speculative_tokens=3))
+    assert kernel._glm5next_packed_nope(cfg, 'gfx938')
+    for obj, attr, value in [(parallel, 'enable_expert_parallel', False),
+                             (parallel, 'data_parallel_size', 4), (text, 'index_kpool', 2),
+                             (cfg.cache_config, 'cache_dtype', 'auto'),
+                             (cfg.speculative_config, 'method', 'other'),
+                             (cfg.kernel_config, 'moe_backend', 'auto')]:
+        with monkeypatch.context() as change:
+            change.setattr(obj, attr, value)
+            assert not kernel._glm5next_packed_nope(cfg, 'gfx938')
+
+
 @pytest.mark.parametrize('ep', [False, True])
 def test_glm5next_packed_nope_requires_qualified_layout(monkeypatch, ep):
     from hcu_adapter.infra import hcu_env
