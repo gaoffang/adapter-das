@@ -1,4 +1,14 @@
-# DeepSeek 70B W8A8: tokenizer mirror identity
+# DeepSeek Distill Llama 70B: tokenizer mirror identity
+
+## Local unquantized checkpoint (BW1100, dashhub-416)
+
+On Transformers 5.20.2 the local `DeepSeek-R1-Distill-Llama-70B` directory
+misses the upstream Hub pattern. The F01 Chinese prompt lost the entire user
+message (4 special tokens instead of 19 tokens). Reuse the upstream ByteLevel
+route only for that existing local basename. Do not extend the Hub or snapshot
+allowlist. Run `tests/adapter/test_tokenizer_alias_bridge.py` and the vLLM-host
+`tests/adapter/test_vllm_tokenizer_alias_bridge.py`. Token IDs and round trips
+do not qualify generation; repeat F01 with TP2, FLASH_ATTN, HND and FP8 E4M3 KV.
 
 ## Repository boundaries — 2026-12-15
 
@@ -110,8 +120,8 @@ Metaspace decoder, whereas this checkpoint serializes ByteLevel. The original
 allowlist misses the Hygon quantized mirror and its local directory basename.
 Unadapted `hello world\n中文` roundtrips to `helloworld` on this deployment.
 
-`bridges/vllm_tokenizer_aliases.py` adds only the exact Hygon 70B W8A8 identity
-and matching local basename to the existing upstream list. It runs from the
+`bridges/vllm_tokenizer_aliases.py` adds the exact Hygon 70B W8A8 identity
+and both audited local basenames to the existing upstream list. It runs from the
 vLLM general-plugin initialization before model/tokenizer construction.
 Core, Transformers files, checkpoint metadata, loader/class identities and
 original list entries remain unchanged. Transformers retains remote-code,

@@ -391,6 +391,11 @@ def test_install_preserves_loader_identity_and_existing_patterns():
     assert tuple(tokenization_auto.MODEL_IDS_TO_TOKENIZERS_BACKEND) == original + bridge._ALIASES
 
 
+def test_distill_llama_70b_alias_requires_local_directory():
+    name = "another-org/DeepSeek-R1-Distill-Llama-70B"
+    assert not any(bridge._MATCHER.fnmatch(name, pattern) for pattern in bridge._ALIASES)
+
+
 def test_aliases_do_not_capture_other_llama_checkpoints():
     import fnmatch
 

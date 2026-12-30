@@ -1,4 +1,4 @@
-"""Preserve upstream tokenizer routing for the audited Hygon checkpoint mirror."""
+"""Preserve upstream tokenizer routing for audited DeepSeek 70B mirrors."""
 
 from contextvars import ContextVar
 from functools import wraps
@@ -19,6 +19,7 @@ _ALIASES = (
     "deepseek-r1-distill-llama-70b-quantized.w8a8",
     "hygon/deepseek-r1-distill-llama-70b-quantized.w8a8",
     "*/deepseek-r1-distill-llama-70b-quantized.w8a8",
+    "*/deepseek-r1-distill-llama-70b",
 )
 
 
@@ -89,7 +90,7 @@ def install() -> bool:
         target="transformers.models.auto.tokenization_auto.MODEL_IDS_TO_TOKENIZERS_BACKEND",
         mechanism=registry.MECH_SEAM,
         source=__name__,
-        detail="Exact Hygon 70B W8A8 effective tokenizer directory, including cwd and subfolder, independent of config identity; local provenance retained before case folding; AutoTokenizer unchanged",
+        detail="Local DeepSeek 70B and Hygon W8A8 effective tokenizer directories, including cwd and subfolder, independent of config identity; local provenance retained before case folding; AutoTokenizer unchanged",
     )
     if _config_loader is None:
         @wraps(original)

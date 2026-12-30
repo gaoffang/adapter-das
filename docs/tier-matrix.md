@@ -1,6 +1,6 @@
 # 算子档位矩阵（自动生成，勿手改）
 
-> 生成：`python tools/gen_tier_matrix.py`（最近 2026-12-22）；事实源 = `BACKEND_CATALOG`（hcu_adapter/infra/hcu_config.py）。
+> 生成：`python tools/gen_tier_matrix.py`（最近 2026-12-30）；事实源 = `BACKEND_CATALOG`（hcu_adapter/infra/hcu_config.py）。
 > L0 `impl-naming` 做新鲜度校验改表须随 catalog 同 commit（governance §3b）。
 > 文件命名导航规则见 governance §3b；缺档 = 该行空白——那是实现排期的直接输入。
 
@@ -315,7 +315,7 @@ MiniMax PCP8 native-MSA prefill and static-selector fusion (Plugin provider)
 
 ## vllm_tokenizer_aliases
 
-Preserve upstream tokenizer selection for the Hygon DeepSeek 70B W8A8 mirror
+Preserve upstream tokenizer selection for local DeepSeek Distill Llama 70B and Hygon W8A8 mirrors
 
 | 档位 | 状态 / 备注 |
 |---|---|

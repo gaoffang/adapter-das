@@ -318,7 +318,7 @@ BACKEND_CATALOG = {
     },
     "vllm_tokenizer_aliases": {
         "var": None,
-        "summary": "Preserve upstream tokenizer selection for the Hygon DeepSeek 70B W8A8 mirror",
+        "summary": "Preserve upstream tokenizer selection for local DeepSeek Distill Llama 70B and Hygon W8A8 mirrors",
         "backends": {
             "upstream-checkpoint-aliases": {
                 "status": "candidate",

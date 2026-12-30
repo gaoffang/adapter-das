@@ -21,6 +21,19 @@ def offline_core(monkeypatch):
     monkeypatch.setenv("VLLM_USE_MODELSCOPE", "False")
 
 
+def test_local_distill_llama_70b_preserves_bytelevel_prompt(checkpoint):
+    from vllm.tokenizers.registry import get_tokenizer
+
+    root = checkpoint.rename(checkpoint.with_name("DeepSeek-R1-Distill-Llama-70B"))
+    assert bridge.install()
+    actual = get_tokenizer(str(root), tokenizer_mode="auto", trust_remote_code=True)
+    reference = TokenizersBackend.from_pretrained(root, local_files_only=True)
+    text = "请用中文简短回答：一加一等于几？\nhello world"
+    expected = reference.encode(text, add_special_tokens=False)
+    assert actual.encode(text, add_special_tokens=False) == expected
+    assert actual.decode(expected) == text
+
+
 def test_real_core_hub_resolution_preserves_bytelevel_routing(checkpoint, hub_checkpoint):
     from vllm.tokenizers.registry import resolve_tokenizer_args
 
