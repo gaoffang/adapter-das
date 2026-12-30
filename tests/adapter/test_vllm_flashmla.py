@@ -510,6 +510,33 @@ def test_dense_flashmla_registration_is_arch_dtype_scoped(
     assert calls == ([cache_dtype] if registered else [])
 
 
+def test_sparse_w8a8_prefill_keeps_float_projection_input(monkeypatch):
+    from vllm.model_executor.layers.attention import mla_attention
+    from vllm.model_executor.layers.quantization.compressed_tensors.schemes.compressed_tensors_w8a8_int8 import (
+        CompressedTensorsW8A8Int8,
+    )
+    from vllm.platforms.rocm import RocmPlatform
+    from vllm.v1.attention.backends.registry import AttentionBackendEnum
+    from hcu_adapter.bridges import vllm_sparse_flashmla
+    import torch
+
+    monkeypatch.setattr(host, 'require_runtime_healthy', lambda: None)
+    monkeypatch.setitem(host.__dict__, 'HcuPlatform', None)
+    monkeypatch.setattr(vllm_sparse_flashmla, 'require_available', lambda: None)
+    monkeypatch.setattr(RocmPlatform, 'get_attn_backend_cls', classmethod(lambda cls, backend, *_: backend))
+    monkeypatch.setattr(mla_attention, '_get_kv_b_proj_input_dtype', lambda proj, fp8: torch.int8)
+    config = SimpleNamespace(use_mla=True, use_sparse=True, kv_cache_dtype='fp8_ds_mla')
+    backend = AttentionBackendEnum.FLASHMLA_SPARSE
+    platform = host._hcu_platform_class()
+    assert platform.get_attn_backend_cls(backend, config) is backend
+    select = mla_attention._get_kv_b_proj_input_dtype
+    scheme = object.__new__(CompressedTensorsW8A8Int8)
+    assert select(SimpleNamespace(scheme=scheme, params_dtype=torch.bfloat16), False) == torch.bfloat16
+    assert select(SimpleNamespace(scheme=None), False) == torch.int8
+    assert platform.get_attn_backend_cls(backend, config) is backend
+    assert select is mla_attention._get_kv_b_proj_input_dtype
+
+
 @pytest.mark.parametrize('arch,dtype,sparse,request_backend,expected', [
     ('gfx936', 'auto', False, None, 'TRITON_MLA'),
     ('gfx936', 'auto', False, 'FLASHMLA', 'TRITON_MLA'),

@@ -52,6 +52,9 @@ staging 和显式异步 HIP 方向，选择性唤醒必须保留尚未恢复的�
 
 ## vLLM 0.33 MiniMax / GLM 迁移案例
 
+BW1100 上 GLM 的 sparse MLA、前缀投影与并行配置验证，见
+[GLM v0.33 候选路径和回归边界](references/glm-bw1100-v033.md)。
+
 BW1000 非量化 AITER EP：Qwen3-VL-30B-A3B-Instruct 为 EP2、128/64 专家、
 H2048/N768。BW1000 复测服务真实生成通过，HumanEval 0–99 为 97/100，
 请求错误和截断均为 0；这是文本子集实测，不代表多模态或 164 题成绩。

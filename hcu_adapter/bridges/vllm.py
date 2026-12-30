@@ -616,9 +616,13 @@ def _hcu_platform_class() -> type:
 
                     register_backend(attn_selector_config.kv_cache_dtype)
             if selected_backend == AttentionBackendEnum.FLASHMLA_SPARSE:
+                from hcu_adapter.bridges.vllm_mla_prefill_dtype import (
+                    install_w8a8_prefill_proj_dtype,
+                )
                 from hcu_adapter.bridges.vllm_sparse_flashmla import require_available
 
                 require_available()
+                install_w8a8_prefill_proj_dtype()
             return super().get_attn_backend_cls(
                 selected_backend,
                 attn_selector_config,
