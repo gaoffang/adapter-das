@@ -36,13 +36,20 @@ def _channel_int4(config, architecture, hf):
     from hcu_adapter.infra.hcu_env import vllm_custom_ops_allowed
 
     parallel = config.parallel_config
+    speculative = config.speculative_config
+    original_tp = architecture == 'gfx936' and speculative is None and not parallel.enable_expert_parallel
+    packed_ep = (
+        architecture == 'gfx938' and parallel.enable_expert_parallel
+        and getattr(parallel, 'all2all_backend', None) == 'allgather_reducescatter'
+        and getattr(getattr(config, 'kernel_config', None), 'moe_backend', None) == 'aiter'
+        and getattr(speculative, 'method', None) == 'mtp'
+        and getattr(speculative, 'num_speculative_tokens', None) == 3
+    )
     return (
-        architecture == "gfx936"
+        (original_tp or packed_ep)
         and vllm_custom_ops_allowed()
-        and config.speculative_config is None
         and parallel.tensor_parallel_size == 8
         and parallel.pipeline_parallel_size == 1
-        and not parallel.enable_expert_parallel
         and getattr(hf, "num_hidden_layers", None) == 78
         and getattr(hf, "hidden_size", None) == 6144
         and getattr(hf, "n_routed_experts", None) == 256

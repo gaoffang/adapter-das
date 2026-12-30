@@ -32,6 +32,31 @@ def _channel_int4_config():
     return cfg
 
 
+def test_gfx938_channel_int4_ep_mtp(monkeypatch):
+    monkeypatch.setattr(glm_flashmla, "_require_provider", lambda: None)
+    monkeypatch.setenv("VLLM_HCU_USE_CUSTOM_OPS", "1")
+    cfg = _channel_int4_config()
+    parallel = cfg.parallel_config
+    parallel.enable_expert_parallel = True
+    parallel.all2all_backend = "allgather_reducescatter"
+    cfg.kernel_config = NS(moe_backend="aiter")
+    draft = NS(architectures=["DeepseekV32MTPModel"])
+    cfg.speculative_config = NS(method="mtp", num_speculative_tokens=3,
+                                draft_model_config=NS(hf_config=draft, hf_text_config=draft))
+    for obj, attr, value in [(parallel, "tensor_parallel_size", 4),
+                             (parallel, "enable_expert_parallel", False),
+                             (parallel, "all2all_backend", "other"),
+                             (cfg.kernel_config, "moe_backend", "other"),
+                             (cfg.speculative_config, "num_speculative_tokens", 1)]:
+        with monkeypatch.context() as change:
+            change.setattr(obj, attr, value)
+            assert not glm_flashmla._channel_int4(cfg, "gfx938", cfg.model_config.hf_config)
+    glm_flashmla.configure(cfg, "gfx938")
+    assert cfg.model_config.hf_config.architectures == [glm_flashmla.ARCH]
+    assert cfg.speculative_config.draft_model_config.hf_config.architectures == ["DeepSeekMTPModel"]
+    assert draft.architectures == ["DeepseekV32MTPModel"]
+
+
 def test_glm53_channel_int4_routes_to_core_with_hcu_indexer(monkeypatch):
     from hcu_adapter.features.dsa import glm_sparse_indexer
 
@@ -152,4 +177,3 @@ def test_default_glm_checkpoint_read_preserves_explicit_strategy(monkeypatch, re
     cfg.load_config.safetensors_load_strategy = requested
     glm_flashmla.configure(cfg, "gfx936")
     assert cfg.load_config.safetensors_load_strategy == expected
-
