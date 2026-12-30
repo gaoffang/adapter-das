@@ -42,10 +42,10 @@ def _register(dispatch_key):
         if q.shape[0] <= rows_per_chunk:
             return core.fp8_mqa_logits_torch(q, kv, weights, starts, ends)
         if q.is_cuda and torch.version.hip:
-            from hcu_adapter.kernels.glm_prefill_mqa import score, supports
+            from hcu_adapter.kernels.glm_prefill_mqa import prefill, supports
 
             if supports(q, kv, weights, starts, ends):
-                return score(q, kv, weights, starts, ends)
+                return prefill(q, kv, weights, starts, ends)
         scores = torch.empty((q.shape[0], keys.shape[0]), dtype=torch.float32, device=q.device)
         for first in range(0, q.shape[0], rows_per_chunk):
             rows = slice(first, first + rows_per_chunk)
@@ -131,7 +131,7 @@ def _register(dispatch_key):
         fake_impl=fake, dispatch_key=dispatch_key,
     )
     _registered = forward
-    logger.info("GLM DSA uses tiled gfx938 or Core FP8 prefill and Adapter SHUFFLE Triton decode")
+    logger.info("GLM DSA uses gfx938 or Core FP8 prefill and Adapter SHUFFLE Triton decode")
     return _registered
 
 

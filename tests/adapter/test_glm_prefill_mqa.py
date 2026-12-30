@@ -4,7 +4,25 @@ from types import SimpleNamespace
 import pytest
 import torch
 
+from hcu_adapter.kernels import glm_prefill_mqa
 from hcu_adapter.kernels.glm_prefill_mqa import score, supports
+
+
+@pytest.mark.parametrize('mode', ['0', '1', None, 'bad'])
+def test_lightop_fallback(monkeypatch, mode):
+    if mode is None:
+        monkeypatch.delenv('VLLM_HCU_USE_CUSTOM_OPS', raising=False)
+    else:
+        monkeypatch.setenv('VLLM_HCU_USE_CUSTOM_OPS', mode)
+    calls = []
+    monkeypatch.setattr(glm_prefill_mqa, '_lightop_mqa', lambda: calls.append('probe'))
+    monkeypatch.setattr(glm_prefill_mqa, 'score', lambda *args: 'triton')
+    if mode == 'bad':
+        with pytest.raises(ValueError):
+            glm_prefill_mqa.prefill(None, None, None, None, None)
+    else:
+        assert glm_prefill_mqa.prefill(None, None, None, None, None) == 'triton'
+    assert calls == (['probe'] if mode in ('1', None) else [])
 
 
 def test_prefill_admission(monkeypatch):
@@ -34,8 +52,9 @@ def test_prefill_admission(monkeypatch):
             assert not supports(*args)
 
 
+@pytest.mark.parametrize('native', [False, True])
 @pytest.mark.parametrize('rows,width', [(17, 257), (65, 2049), (7, 100020)])
-def test_prefill_scores(rows, width):
+def test_prefill_scores(rows, width, native, monkeypatch):
     if not torch.version.hip or not torch.cuda.is_available():
         pytest.skip('requires gfx938')
     if torch.cuda.get_device_properties(0).gcnArchName.split(':')[0] != 'gfx938':
@@ -51,8 +70,16 @@ def test_prefill_scores(rows, width):
     ends[::5] = 137
     args = query, (keys, scales), weights, starts, ends
     assert supports(*args)
-    actual = score(*args)
-    dot = torch.einsum('rhd,kd->rhk', query.bfloat16(), keys.bfloat16())
+    if native:
+        if glm_prefill_mqa._lightop_mqa() is None:
+            pytest.skip('requires LightOp')
+        monkeypatch.setenv('VLLM_HCU_USE_CUSTOM_OPS', '1')
+        monkeypatch.setattr(glm_prefill_mqa, 'score', lambda *args: pytest.fail('unexpected fallback'))
+        actual = glm_prefill_mqa.prefill(*args)
+        dot = torch.einsum('rhd,kd->rhk', query.float(), keys.float())
+    else:
+        actual = score(*args)
+        dot = torch.einsum('rhd,kd->rhk', query.bfloat16(), keys.bfloat16())
     expected = ((dot.float() * scales.flatten()).relu() * weights.unsqueeze(-1)).sum(1)
     columns = torch.arange(width, device='cuda')
     expected.masked_fill_((columns < starts[:, None]) | (columns >= ends[:, None]), -torch.inf)
