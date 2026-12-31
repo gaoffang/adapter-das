@@ -313,6 +313,17 @@ MiniMax PCP8 native-MSA prefill and static-selector fusion (Plugin provider)
 
 路由变量：（auto）
 
+## vllm_kimi_parser
+
+vLLM 0.33 Kimi forced-thinking chat parser alignment
+
+| 档位 | 状态 / 备注 |
+|---|---|
+| upstream | Keep the upstream parser for switchable templates and explicit overrides. |
+| compatibility | Keep reasoning extraction enabled for the K2.7-Code always-thinking generation prompt. |
+
+路由变量：`HCU_DISABLE_OPS=vllm_kimi_parser`（新进程）
+
 ## vllm_kimi_video
 
 vLLM 0.33 Kimi video chunking and pre-tokenization placeholder expansion

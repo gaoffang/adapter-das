@@ -20,7 +20,9 @@ description: hcu-sglang-adapter 仓库开发规约：算子垫片/影子库新�
 用 MP4 和 WebM 的实际请求分别验证渲染、推理成功率与答案准确率。
 
 K2.5 视频模板仅声明 `thinking` 时，将明确的 `enable_thinking=false` 映射到
-该开关，不覆盖原生参数。
+该开关，不覆盖原生参数。K2.7-Code 原生模板无条件打开 `<think>`，不可关闭；
+只在默认模板和 KimiK2 解析器下保持思考内容分离，不能改请求或生成预算。
+新进程用 `HCU_DISABLE_OPS=vllm_kimi_parser` 单独关闭这项解析兼容。
 
 ## vLLM 0.33 K100_AI 回退
 
