@@ -313,6 +313,17 @@ MiniMax PCP8 native-MSA prefill and static-selector fusion (Plugin provider)
 
 路由变量：（auto）
 
+## vllm_kimi_video
+
+vLLM 0.33 Kimi video chunking and pre-tokenization placeholder expansion
+
+| 档位 | 状态 / 备注 |
+|---|---|
+| upstream | A native `split_video_chunks` takes precedence. |
+| compatibility | Use decoded RGB frames and the Kimi temporal merge configuration; leave UUIDs and prompt expansion to Core. |
+
+路由变量：`HCU_DISABLE_OPS=vllm_kimi_video`（新进程）
+
 ## vllm_tokenizer_aliases
 
 Preserve upstream tokenizer selection for local DeepSeek Distill Llama 70B and Hygon W8A8 mirrors
@@ -2315,4 +2326,3 @@ deepinfer._C
 | hip_staged | candidate Pinned source build; external GCC13  |
 
 路由变量：（auto）
-

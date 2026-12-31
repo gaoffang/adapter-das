@@ -715,8 +715,10 @@ def hcu_runtime_plugin() -> None:
         vllm_first_device.install()
         if vllm_version.split(".")[:2] == ["0", "33"]:
             from hcu_adapter.bridges.vllm_audio import install as install_audio_wav_fallback
+            from hcu_adapter.bridges.vllm_kimi_video import install as install_kimi_video
 
             install_audio_wav_fallback()
+            install_kimi_video()
         from hcu_adapter.bridges.vllm_tokenizer_aliases import install as install_tokenizer_aliases
 
         install_tokenizer_aliases()

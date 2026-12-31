@@ -10,6 +10,18 @@ description: hcu-sglang-adapter 仓库开发规约：算子垫片/影子库新�
 576 维头。不要将 `auto` 强改为 FP8 或跳过后端校验。Kimi TP8 的单卡 8 头
 需要分别验证分页、实时长度变化下的图回放和整模；MoE 准入是独立环节。
 
+## Kimi K2.5 / K2.7 视频输入
+
+0.33 的 `KimiK25MultiModalProcessor` 若缺 `split_video_chunks`，由
+`bridges/vllm_kimi_video.py` 复用 Core 已解码的帧及时间信息，按模型配置分片。
+保留 Core UUID、提示词替换和视觉预处理。视频模板必须在分词前展开，分别覆盖
+字符串占位符和结构化内容；只检查分片类型会漏掉后续的 prompt replacement 错误。
+新进程可用 `HCU_DISABLE_OPS=vllm_kimi_video` 还原宿主；已有原生接口时不安装。
+用 MP4 和 WebM 的实际请求分别验证渲染、推理成功率与答案准确率。
+
+K2.5 视频模板仅声明 `thinking` 时，将明确的 `enable_thinking=false` 映射到
+该开关，不覆盖原生参数。
+
 ## vLLM 0.33 K100_AI 回退
 
 复用 `export VLLM_HCU_USE_CUSTOM_OPS=0`，具体范围见 `docs/env-vars.md`。
