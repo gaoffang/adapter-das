@@ -19,6 +19,10 @@ description: hcu-sglang-adapter 仓库开发规约：算子垫片/影子库新�
 新进程可用 `HCU_DISABLE_OPS=vllm_kimi_video` 还原宿主；已有原生接口时不安装。
 用 MP4 和 WebM 的实际请求分别验证渲染、推理成功率与答案准确率。
 
+默认 OpenCV 路径按 Kimi 权重的 2 或 8 FPS 和 Core 帧数上限取较小值，
+在源帧坐标中一次取整；不能先截断成等距整数索引，再按目标 FPS 二次采样。
+存在官方采样器或视频参数覆盖时保留原路径。只校验帧数不够，还应核对帧号和时间戳。
+
 K2.5 视频模板仅声明 `thinking` 时，将明确的 `enable_thinking=false` 映射到
 该开关，不覆盖原生参数。K2.7-Code 原生模板无条件打开 `<think>`，不可关闭；
 只在默认模板和 KimiK2 解析器下保持思考内容分离，不能改请求或生成预算。

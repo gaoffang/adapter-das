@@ -90,7 +90,81 @@ def test_native_processor_wins_and_install_is_idempotent(monkeypatch):
     bridge._bind(module)
     bridge._bind(module)
     assert missing.split_video_chunks is bridge._split_video_chunks
-    assert pending == [('vllm.renderers.hf', bridge._bind_renderer)]
+    assert pending == [
+        ('vllm.renderers.hf', bridge._bind_renderer),
+        ('vllm.renderers.chat_utils.item_tracker', bridge._bind_sampling),
+    ]
+
+
+@pytest.mark.parametrize('total,fps,rate,limit,count', [
+    (38, 12, 8, 32, 25), (62, 12, 8, 32, 32), (457, 29.706, 8, 32, 32),
+    (457, 29.706, 2, 32, 31), (1, 30, 8, -1, 1), (5, 2, 8, 32, 5),
+])
+def test_video_indices_round_once_in_source_coordinates(total, fps, rate, limit, count):
+    indices = bridge._frame_indices(total, fps, rate, limit)
+    assert indices == np.linspace(0, total - 1, count).round().astype(int).tolist()
+    assert len(set(indices)) == count
+
+
+@pytest.mark.parametrize('total,fps', [(0, 1), (20, 0), (4, float('nan'))])
+def test_video_indices_reject_invalid_source(total, fps):
+    with pytest.raises(ValueError, match='metadata'):
+        bridge._frame_indices(total, fps, 8, 32)
+
+
+def test_kimi_sampling_respects_native_and_explicit_settings(monkeypatch):
+    import sys
+
+    registry = SimpleNamespace(name2class={}, mappings={})
+    registry.get_backend_for_video_processor = registry.mappings.get
+
+    def register(key, video_processor):
+        def store(cls):
+            registry.name2class[key] = cls
+            registry.mappings[video_processor] = key
+            return cls
+        return store
+
+    registry.register = register
+    envs = SimpleNamespace(VLLM_VIDEO_LOADER_BACKEND='opencv')
+    monkeypatch.setitem(sys.modules, 'vllm', SimpleNamespace(envs=envs))
+    monkeypatch.setitem(sys.modules, 'vllm.multimodal.video', SimpleNamespace(
+        VIDEO_LOADER_REGISTRY=registry, VideoBackend=object,
+    ))
+
+    class Processor:
+        split_video_chunks = bridge._split_video_chunks
+        info = _processor(8).info
+
+    class Tracker:
+        model_config = SimpleNamespace(hf_config=SimpleNamespace(model_type='kimi_k25'))
+        use_unified_vision_chunk_modality = True
+        mm_processor = Processor()
+        media_io_kwargs = None
+        video_processor_name = property(lambda self: 'Kimi_K25VideoProcessor')
+
+    module = SimpleNamespace(BaseMultiModalItemTracker=Tracker)
+    bridge._bind_sampling(module)
+    bridge._bind_sampling(module)
+    tracker = Tracker()
+    native = 'Kimi_K25VideoProcessor'
+    source = SimpleNamespace(total_frames_num=38, original_fps=12)
+    target = SimpleNamespace(num_frames=32, fps=-1)
+    for rate, expected in ((8, 25), (2, 6)):
+        tracker.mm_processor.info.image_processor.media_proc_cfg['sample_fps'] = rate
+        sampler = registry.name2class[registry.mappings[tracker.video_processor_name]]
+        assert len(sampler.compute_frames_index_to_sample(source, target)) == expected
+    tracker.media_io_kwargs = {'video': {'num_frames': 12}}
+    assert tracker.video_processor_name == native
+    tracker.media_io_kwargs = None
+    envs.VLLM_VIDEO_LOADER_BACKEND = 'custom'
+    assert tracker.video_processor_name == native
+    envs.VLLM_VIDEO_LOADER_BACKEND = 'opencv'
+    registry.mappings[native] = 'upstream'
+    assert tracker.video_processor_name == native
+    registry.mappings.clear()
+    tracker.model_config.hf_config.model_type = 'other'
+    assert tracker.video_processor_name == native
 
 
 def test_disabled(monkeypatch):

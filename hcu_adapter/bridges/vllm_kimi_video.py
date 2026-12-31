@@ -8,6 +8,64 @@ from hcu_adapter.infra import post_import
 from hcu_adapter.infra.kill_switch import op_disabled
 
 
+def _frame_indices(total, fps, sample_fps, limit):
+    import numpy as np
+
+    if total < 1 or not all(math.isfinite(rate) and rate > 0 for rate in (fps, sample_fps)):
+        raise ValueError('Invalid Kimi video frame metadata')
+    count = max(1, round(total * min(fps, sample_fps) / fps))
+    if limit > 0:
+        count = min(count, limit)
+    return np.linspace(0, total - 1, count).round().astype(int).tolist()
+
+
+def _bind_sampling(module):
+    tracker = getattr(module, 'BaseMultiModalItemTracker', None)
+    prop = getattr(tracker, 'video_processor_name', None)
+    if not isinstance(prop, property) or getattr(prop.fget, '_hcu_kimi_sampling', False):
+        return
+
+    from vllm import envs
+    from vllm.multimodal.video import VIDEO_LOADER_REGISTRY, VideoBackend
+
+    registered = {}
+    for rate in (2, 8):
+        name = f'HcuKimiVision{rate}FPS'
+        key = f'hcu_kimi_uniform_{rate}fps'
+        if key in VIDEO_LOADER_REGISTRY.name2class or VIDEO_LOADER_REGISTRY.get_backend_for_video_processor(name):
+            continue
+
+        class KimiUniformSampler(VideoBackend):
+            sample_fps = rate
+
+            @classmethod
+            def compute_frames_index_to_sample(cls, source, target, **kwargs):
+                if target.fps > 0 or source.original_fps <= 0:
+                    return super().compute_frames_index_to_sample(source, target, **kwargs)
+                return _frame_indices(source.total_frames_num, source.original_fps, cls.sample_fps, target.num_frames)
+
+        VIDEO_LOADER_REGISTRY.register(key, video_processor=name)(KimiUniformSampler)
+        registered[rate] = name
+
+    @wraps(prop.fget)
+    def processor_name(self):
+        native = prop.fget(self)
+        config = self.model_config.hf_config
+        if (native not in (None, 'Kimi_K25VideoProcessor')
+                or VIDEO_LOADER_REGISTRY.get_backend_for_video_processor(native)
+                or getattr(config, 'model_type', None) != 'kimi_k25'
+                or not self.use_unified_vision_chunk_modality or envs.VLLM_VIDEO_LOADER_BACKEND != 'opencv'
+                or (self.media_io_kwargs or {}).get('video')):
+            return native
+        processor = self.mm_processor
+        if getattr(type(processor), 'split_video_chunks', None) is not _split_video_chunks:
+            return native
+        return registered.get(processor.info.image_processor.media_proc_cfg.get('sample_fps'), native)
+
+    processor_name._hcu_kimi_sampling = True
+    tracker.video_processor_name = prop.getter(processor_name)
+
+
 def _split_video_chunks(self, video):
     import numpy as np
     from PIL import Image
@@ -92,6 +150,7 @@ def _bind(module):
     if isinstance(processor, type) and not hasattr(processor, "split_video_chunks"):
         processor.split_video_chunks = _split_video_chunks
         post_import.on_module_loaded("vllm.renderers.hf", _bind_renderer)
+        post_import.on_module_loaded("vllm.renderers.chat_utils.item_tracker", _bind_sampling)
 
 
 def install():
