@@ -5,6 +5,11 @@ description: hcu-sglang-adapter 仓库开发规约：算子垫片/影子库新�
 
 # hcu-sglang-adapter 开发规约
 
+显式 dense FLASHMLA 在 gfx938 的 BF16 模型上，未传 KV 类型（`auto`）和
+`bfloat16` 复用 DTK `HcuDenseBF16FlashMLABackend`，由 Core 校验 dtype 和
+576 维头。不要将 `auto` 强改为 FP8 或跳过后端校验。Kimi TP8 的单卡 8 头
+需要分别验证分页、实时长度变化下的图回放和整模；MoE 准入是独立环节。
+
 ## vLLM 0.33 K100_AI 回退
 
 复用 `export VLLM_HCU_USE_CUSTOM_OPS=0`，具体范围见 `docs/env-vars.md`。

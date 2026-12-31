@@ -455,9 +455,9 @@ def make_dense_flashmla_impl(monkeypatch):
     )
     monkeypatch.setattr(mla_attention, 'get_current_vllm_config', lambda: config)
 
-    def make(impl_cls, kv_cache_dtype):
+    def make(impl_cls, kv_cache_dtype, num_heads=16):
         return impl_cls(
-            num_heads=16, head_size=576, scale=0.125, num_kv_heads=1,
+            num_heads=num_heads, head_size=576, scale=0.125, num_kv_heads=1,
             alibi_slopes=None, sliding_window=None, kv_cache_dtype=kv_cache_dtype,
             logits_soft_cap=None, attn_type='decoder', kv_sharing_target_layer_name=None,
             q_lora_rank=1536, kv_lora_rank=512, qk_nope_head_dim=128,
@@ -482,7 +482,10 @@ def dense_e5m2_impl(make_dense_flashmla_impl):
         ('gfx936', 'auto', False, True),
         ('gfx936', 'bfloat16', False, True),
         ('gfx936', 'auto', True, False),
-        ('gfx938', 'auto', False, False),
+        ('gfx938', 'auto', False, True),
+        ('gfx938', 'bfloat16', False, True),
+        ('gfx938', 'auto', True, False),
+        ('gfx938', 'float16', False, False),
         ('gfx936', 'fp8_e4m3', False, False),
         ('gfx938', 'fp8_e5m2', False, False),
         ('gfx938', 'fp8_e4m3', True, False),
@@ -540,6 +543,7 @@ def test_sparse_w8a8_prefill_keeps_float_projection_input(monkeypatch):
 @pytest.mark.parametrize('arch,dtype,sparse,request_backend,expected', [
     ('gfx936', 'auto', False, None, 'TRITON_MLA'),
     ('gfx936', 'auto', False, 'FLASHMLA', 'TRITON_MLA'),
+    ('gfx938', 'auto', False, 'FLASHMLA', 'TRITON_MLA'),
     ('gfx938', 'fp8_e4m3', False, 'FLASHMLA', 'TRITON_MLA'),
     ('gfx936', 'fp8_e5m2', False, 'FLASHMLA', 'FLASHMLA'),
     ('gfx936', 'auto', True, None, None),
@@ -574,6 +578,7 @@ def test_master_off_dense_selection(monkeypatch, arch, dtype, sparse, request_ba
 
 @pytest.mark.parametrize('arch,dtype', [
     ('gfx936', 'auto'), ('gfx936', 'bfloat16'), ('gfx938', 'fp8_e4m3'),
+    ('gfx938', 'auto'), ('gfx938', 'bfloat16'),
 ])
 @pytest.mark.parametrize('automatic', [False, True])
 def test_master_off_keeps_w8a8_prefix_input_without_dtk(monkeypatch, arch, dtype, automatic):
@@ -759,35 +764,40 @@ def test_dense_bf16_flashmla_uses_native_causal_decode(
     assert call['causal'] is True and call['is_fp8_kvcache'] is False
 
 
-@pytest.fixture
-def gfx936_device():
+def flashmla_device(architecture):
     import torch
 
     if not torch.cuda.is_available() or not torch.version.hip:
         pytest.skip('requires DTK ROCm')
     device = torch.device('cuda')
-    if not torch.cuda.get_device_properties(device).gcnArchName.startswith('gfx936'):
-        pytest.skip('covers the gfx936 FlashMLA backend')
+    if not torch.cuda.get_device_properties(device).gcnArchName.startswith(architecture):
+        pytest.skip(f'covers the {architecture} FlashMLA backend')
     return device
 
 
+@pytest.fixture
+def gfx936_device():
+    return flashmla_device('gfx936')
+
+
+@pytest.mark.parametrize('architecture,num_heads', [('gfx936', 16), ('gfx938', 8)])
 @pytest.mark.parametrize('query_len', [1, 4])
 def test_dense_bf16_flashmla_graph_reads_live_kv(
-    gfx936_device, make_dense_flashmla_impl, query_len,
+    architecture, num_heads, make_dense_flashmla_impl, query_len,
 ):
     import torch
 
     from hcu_adapter.kernels import vllm_dense_flashmla_dtk as dense
 
-    device = gfx936_device
+    device = flashmla_device(architecture)
     rng = torch.Generator(device=device).manual_seed(17)
-    q = torch.randn((2 * query_len, 16, 576), device=device, generator=rng).bfloat16()
+    q = torch.randn((2 * query_len, num_heads, 576), device=device, generator=rng).bfloat16()
     cache = torch.randn((32, 64, 576), device=device, generator=rng).bfloat16()
     blocks = torch.arange(32, device=device, dtype=torch.int32).view(2, 16)
     seq_lens = torch.tensor([257, 1024], device=device, dtype=torch.int32)
     starts = torch.arange(3, dtype=torch.int32) * query_len
     builder = object.__new__(dense.DenseBF16MetadataBuilder)
-    impl = make_dense_flashmla_impl(dense.DenseBF16Impl, 'auto')
+    impl = make_dense_flashmla_impl(dense.DenseBF16Impl, 'auto', num_heads)
 
     def build():
         decode = builder._build_decode(blocks, seq_lens, 1024, starts, starts,

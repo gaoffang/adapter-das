@@ -604,6 +604,8 @@ def _hcu_platform_class() -> type:
                     ("gfx936", "auto"),
                     ("gfx936", "bfloat16"),
                     ("gfx936", "fp8_e5m2"),
+                    ("gfx938", "auto"),
+                    ("gfx938", "bfloat16"),
                     ("gfx938", "fp8_e4m3"),
                 }
             ):
